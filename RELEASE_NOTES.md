@@ -1,14 +1,15 @@
-First release of Carry.
+New launcher icon: the approved "Contact card" design (blue contact card with an amber ringtone note on navy).
 
-- Export chosen contacts (name, number, custom ringtone) into one Contacts.zip.
-- Import that zip on another phone; each contact is read back and checked.
-- Verify screen shows which contacts have name, number and ringtone together.
-- A contact with no valid number is skipped and listed under Missing.
-- Fully offline. Updates only through GitHub Releases.
+- Replaced the placeholder icon.
+- No other changes. Still fully offline; updates only through GitHub Releases.
 
-## Screens in this version
+## Mockups
 
-Export, Import, Verify, Settings (approved mockups):
+Icon options (C approved):
+
+![Icon options](https://github.com/Blackout-78/Carry/raw/v0.1.1/docs/mockups/5-icon-options-approved-C.png)
+
+Screens (unchanged from 0.1.0):
 
 ![Export](https://github.com/Blackout-78/Carry/raw/v0.1.0/docs/mockups/1-export.png)
 ![Import](https://github.com/Blackout-78/Carry/raw/v0.1.0/docs/mockups/2-import.png)
