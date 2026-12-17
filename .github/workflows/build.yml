@@ -2,6 +2,13 @@ name: Build and release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to create (example v0.1.0). Leave empty for a test build only.'
+        required: false
+      name:
+        description: 'Release name (example Carry 0.1.0 - First version)'
+        required: false
   push:
     tags: ['v*']
 
@@ -33,16 +40,20 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: gradle --no-daemon assembleRelease
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "Carry-${GITHUB_REF_NAME}.apk"
+        env:
+          VER: ${{ inputs.version || github.ref_name }}
+        run: cp app/build/outputs/apk/release/app-release.apk "Carry-${VER}.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Carry-apk
           path: Carry-*.apk
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.version != '' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version || github.ref_name }}
+          REL_NAME: ${{ inputs.name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "Carry-${GITHUB_REF_NAME}.apk" \
-            --title "$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")" \
-            --notes-file RELEASE_NOTES.md
+          TITLE="${REL_NAME:-Carry $VER}"
+          gh release create "$VER" "Carry-${VER}.apk" --target "$GITHUB_SHA" \
+            --title "$TITLE" --notes-file RELEASE_NOTES.md
