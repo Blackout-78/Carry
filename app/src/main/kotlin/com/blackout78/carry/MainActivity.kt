@@ -313,7 +313,7 @@ class MainActivity : Activity() {
         row.addView(tv(initial, 16f, C_ACC, true).apply { gravity = Gravity.CENTER; background = shape(C_S2, 18) }, LinearLayout.LayoutParams(dp(36), dp(36)))
         val col = vbox().apply { setPadding(dp(12), 0, dp(8), 0) }
         col.addView(tv(p.name.ifBlank { "(no name)" }, 16f, C_TXT, true))
-        col.addView(tv(p.number.ifBlank { "no number" }, 13f, C_MUT))
+        col.addView(tv(p.number.ifBlank { "no number" } + (if (p.more.isNotEmpty()) "  +${p.more.size} more" else ""), 13f, C_MUT))
         val chipText: String
         val bad: Boolean
         when {
@@ -351,7 +351,8 @@ class MainActivity : Activity() {
             val rep = Store.exportZip(contentResolver, chosen, prefs.getBoolean("audio", true), prefs.getBoolean("vcf", true))
             runOnUiThread {
                 busy = false
-                exportMsg = rep.error ?: "Saved Contacts.zip to Downloads: ${rep.contacts} contacts, ${rep.ringtones} ringtones."
+                exportMsg = rep.error ?: ("Saved Contacts.zip to Downloads: ${rep.contacts} contacts, ${rep.ringtones} ringtones." +
+                    (if (rep.unreadable.isNotEmpty()) " Ringtone not readable (private to another app, or deleted), saved without it: ${rep.unreadable.joinToString(", ")}." else ""))
                 show()
             }
         }
@@ -511,6 +512,7 @@ class MainActivity : Activity() {
             val row = vbox().apply { setPadding(dp(16), dp(10), dp(16), dp(10)) }
             row.addView(tv(r.name, 16f, C_TXT, true))
             if (r.skipped) row.addView(tv("Skipped: ${r.reason}", 12f, C_BAD))
+            else if (r.reason.isNotEmpty()) row.addView(tv(r.reason, 12f, C_MUT))
             val pills = LinearLayout(this)
             pills.addView(pill("Name", r.check.name))
             pills.addView(pill("Number", r.check.number))
@@ -533,7 +535,7 @@ class MainActivity : Activity() {
         busy = true
         thread {
             val updated = rows.map { r ->
-                if (r.skipped) r else Row(r.id, r.name, r.number, Store.verify(contentResolver, r.id), false, "")
+                if (r.skipped) r else Store.verify(contentResolver, r.id).let { chk -> Row(r.id, r.name, r.number, chk, false, if (chk.complete) "" else r.reason) }
             }
             Store.saveRows(prefs, updated)
             runOnUiThread { busy = false; rows = updated; show() }

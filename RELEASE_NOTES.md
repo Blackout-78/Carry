@@ -1,15 +1,13 @@
-New launcher icon: the approved "Contact card" design (blue contact card with an amber ringtone note on navy).
+Covers the gaps found while testing: several numbers per contact, clear ringtone reasons, and no duplicates.
 
-- Replaced the placeholder icon.
-- No other changes. Still fully offline; updates only through GitHub Releases.
+- All numbers on a contact are exported and restored (before, only the first was kept). The Export list shows "+N more".
+- Importing a contact that is already on the phone (same name and number) no longer makes a second copy. It is checked and marked "Already on this phone".
+- A ringtone that cannot be read at export is named in the result message. On import and Verify, each ringtone problem now says why.
+- Fully offline. Updates only through GitHub Releases.
 
 ## Mockups
 
-Icon options (C approved):
-
-![Icon options](https://github.com/Blackout-78/Carry/raw/v0.1.1/docs/mockups/5-icon-options-approved-C.png)
-
-Screens (unchanged from 0.1.0):
+Screens (no layout changes in this version):
 
 ![Export](https://github.com/Blackout-78/Carry/raw/v0.1.0/docs/mockups/1-export.png)
 ![Import](https://github.com/Blackout-78/Carry/raw/v0.1.0/docs/mockups/2-import.png)

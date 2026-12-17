@@ -71,4 +71,29 @@ class CoreTest {
         assertFalse(Check(true, true, false).complete)
         assertFalse(Check(false, true, true).complete)
     }
+
+    @Test fun severalNumbersSurviveTheVcf() {
+        val back = Vcf.read(Vcf.write(listOf(Contact("Alex Rivera", "555-0101", listOf("555-0199", "+1 602 555 0123")))))
+        assertEquals(1, back.size)
+        assertEquals("555-0101", back[0].number)
+        assertEquals(listOf("555-0199", "+1 602 555 0123"), back[0].more)
+    }
+
+    @Test fun repeatedNumberIsNotAnExtra() {
+        val text = "BEGIN:VCARD\r\nFN:Jo\r\nTEL:555-0101\r\nTEL:(555) 0101\r\nEND:VCARD\r\n"
+        val back = Vcf.read(text)
+        assertEquals(emptyList<String>(), back[0].more)
+    }
+
+    @Test fun oneNumberStillWorks() {
+        val back = Vcf.read(Vcf.write(listOf(Contact("Jo", "555-0102"))))
+        assertEquals("555-0102", back[0].number)
+        assertTrue(back[0].more.isEmpty())
+    }
+
+    @Test fun sameNameIgnoresCaseAndSpaces() {
+        assertTrue(Rules.sameName(" alex rivera ", "Alex Rivera"))
+        assertFalse(Rules.sameName("Alex", "Alex Rivera"))
+    }
 }
+

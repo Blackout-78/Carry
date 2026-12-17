@@ -20,14 +20,14 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-class PhoneContact(val id: Long, val name: String, val number: String, val ringtone: String?)
+class PhoneContact(val id: Long, val name: String, val number: String, val ringtone: String?, val more: List<String> = emptyList())
 
 /** One imported (or skipped) contact, kept so the Verify screen can re-check it later. */
 class Row(val id: Long, val name: String, val number: String, val check: Check, val skipped: Boolean, val reason: String)
 
 class Pending(val cards: List<Contact>, val map: List<MapEntry>, val dir: File, val audioCount: Int, val fileName: String)
 
-class ExportReport(val contacts: Int, val ringtones: Int, val error: String?)
+class ExportReport(val contacts: Int, val ringtones: Int, val error: String?, val unreadable: List<String> = emptyList())
 
 object Store {
     private const val MAX_FILE = 60L * 1024 * 1024
@@ -36,11 +36,12 @@ object Store {
     // ---------- reading the phone ----------
 
     fun readAll(cr: ContentResolver): List<PhoneContact> {
-        val numbers = HashMap<Long, String>()
+        val numbers = HashMap<Long, ArrayList<String>>()
         cr.query(Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.NUMBER), null, null, null)?.use { c ->
             while (c.moveToNext()) {
-                val id = c.getLong(0)
-                if (!numbers.containsKey(id)) numbers[id] = c.getString(1) ?: ""
+                val list = numbers.getOrPut(c.getLong(0)) { ArrayList() }
+                val n = c.getString(1) ?: ""
+                if (n.isNotBlank() && list.none { Rules.sameNumber(it, n) }) list.add(n)
             }
         }
         val out = ArrayList<PhoneContact>()
@@ -55,7 +56,8 @@ object Store {
         )?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                out.add(PhoneContact(id, c.getString(1) ?: "", numbers[id] ?: "", c.getString(2)))
+                val ns = numbers[id] ?: emptyList<String>()
+                out.add(PhoneContact(id, c.getString(1) ?: "", ns.firstOrNull() ?: "", c.getString(2), ns.drop(1)))
             }
         }
         return out
@@ -142,9 +144,10 @@ object Store {
      * The zip is written as "pending", re-opened and counted, and only then made visible.
      */
     fun exportZip(cr: ContentResolver, items: List<PhoneContact>, withAudio: Boolean, alsoVcf: Boolean): ExportReport {
-        val contacts = items.map { Contact(it.name, it.number) }
+        val contacts = items.map { Contact(it.name, it.number, it.more.filter { m -> Rules.numberOk(m) }) }
         val entries = ArrayList<MapEntry>()
         val sources = HashMap<String, Uri>()
+        val unreadable = ArrayList<String>()
         items.forEachIndexed { i, pc ->
             val r = pc.ringtone
             if (withAudio && r != null) {
@@ -153,6 +156,8 @@ object Store {
                     val file = "r${i}_" + displayName(cr, u)
                     entries.add(MapEntry(i, pc.number, file))
                     sources[file] = u
+                } else {
+                    unreadable.add(pc.name)
                 }
             }
         }
@@ -199,7 +204,7 @@ object Store {
             } catch (_: Exception) {
             }
         }
-        return ExportReport(contacts.size, entries.size, null)
+        return ExportReport(contacts.size, entries.size, null, unreadable)
     }
 
     // ---------- import ----------
@@ -287,7 +292,7 @@ object Store {
         return uri.toString()
     }
 
-    private fun insertContact(cr: ContentResolver, name: String, number: String): Long {
+    private fun insertContact(cr: ContentResolver, name: String, number: String, more: List<String>): Long {
         val ops = ArrayList<ContentProviderOperation>()
         ops.add(
             ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
@@ -307,6 +312,15 @@ object Store {
                 .withValue(Phone.NUMBER, number)
                 .withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
         )
+        for (m in more) {
+            ops.add(
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE)
+                    .withValue(Phone.NUMBER, m)
+                    .withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
+            )
+        }
         val res = cr.applyBatch(ContactsContract.AUTHORITY, ops)
         val rawId = ContentUris.parseId(res[0].uri ?: throw IllegalStateException("Contact not created."))
         var contactId = -1L
@@ -330,6 +344,7 @@ object Store {
      */
     fun importAll(cr: ContentResolver, p: Pending, onProgress: (Int, Int) -> Unit): List<Row> {
         val rows = ArrayList<Row>()
+        val existing = ArrayList(readAll(cr))
         p.cards.forEachIndexed { i, card ->
             onProgress(i, p.cards.size)
             val nameGood = Rules.nameOk(card.name)
@@ -338,21 +353,40 @@ object Store {
                 return@forEachIndexed
             }
             val name = if (nameGood) card.name else card.number
+            val more = card.more.filter { Rules.numberOk(it) }
+            val dup = existing.firstOrNull { e ->
+                Rules.sameName(e.name, name) && (listOf(e.number) + e.more).any { Rules.sameNumber(it, card.number) }
+            }
+            if (dup != null) {
+                rows.add(Row(dup.id, name, card.number, verify(cr, dup.id), false, "Already on this phone, not added again"))
+                return@forEachIndexed
+            }
             val entry = RingMap.pick(p.map, i, card.number)
             val file = entry?.let { File(p.dir, Rules.safeFileName(it.file)) }?.takeIf { it.isFile }
+            var reason = when {
+                entry == null -> "No ringtone in the zip for this contact"
+                file == null -> "Ringtone file was not in the zip"
+                else -> ""
+            }
             try {
-                val id = insertContact(cr, name, card.number)
+                val id = insertContact(cr, name, card.number, more)
                 if (file != null) {
                     try {
                         setRingtone(cr, id, saveRingtone(cr, file))
                     } catch (e: Exception) {
                         setRingtone(cr, id, null)
+                        reason = "Could not save the ringtone"
                     }
                 }
                 var chk = verify(cr, id)
-                if (file != null && !chk.ringtone) setRingtone(cr, id, null)
+                if (file != null && !chk.ringtone) {
+                    setRingtone(cr, id, null)
+                    if (reason.isEmpty()) reason = "Ringtone saved but could not be read back"
+                }
                 chk = verify(cr, id)
-                rows.add(Row(id, name, card.number, chk, false, ""))
+                if (chk.ringtone) reason = ""
+                existing.add(PhoneContact(id, name, card.number, null, more))
+                rows.add(Row(id, name, card.number, chk, false, reason))
             } catch (e: Exception) {
                 rows.add(Row(-1, name, card.number, Check(false, false, false), true, "Could not save: ${e.message ?: "error"}"))
             }

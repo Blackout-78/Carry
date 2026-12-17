@@ -2,7 +2,7 @@ package com.blackout78.carry.core
 
 /** Pure Kotlin rules and file formats. No Android classes here, so it is unit-testable. */
 
-data class Contact(val name: String, val number: String)
+data class Contact(val name: String, val number: String, val more: List<String> = emptyList())
 
 /** The three things every contact must carry together. */
 data class Check(val name: Boolean, val number: Boolean, val ringtone: Boolean) {
@@ -23,6 +23,8 @@ object Rules {
         if (s.count { it == '+' } > 1 || ('+' in s && s[0] != '+')) return false
         return s.count { it.isDigit() } in 3..15
     }
+
+    fun sameName(a: String, b: String): Boolean = a.trim().equals(b.trim(), ignoreCase = true)
 
     fun digits(raw: String): String = raw.filter { it.isDigit() }
 
@@ -75,6 +77,7 @@ object Vcf {
             append("FN:").append(escape(c.name)).append("\r\n")
             append("N:").append(escape(c.name)).append(";;;;\r\n")
             append("TEL;TYPE=CELL:").append(c.number.trim()).append("\r\n")
+            for (m in c.more) append("TEL;TYPE=CELL:").append(m.trim()).append("\r\n")
             append("END:VCARD\r\n")
         }
     }
@@ -105,6 +108,7 @@ object Vcf {
         var fn = ""
         var n = ""
         var tel = ""
+        var more = ArrayList<String>()
         for (line in unfold(text)) {
             val idx = line.indexOf(':')
             if (idx < 0) continue
@@ -113,16 +117,20 @@ object Vcf {
             val prop = key.substringBefore(';').substringAfterLast('.')
             when {
                 key == "BEGIN" && value.trim().equals("VCARD", true) -> {
-                    inCard = true; fn = ""; n = ""; tel = ""
+                    inCard = true; fn = ""; n = ""; tel = ""; more = ArrayList()
                 }
                 key == "END" && value.trim().equals("VCARD", true) -> {
-                    if (inCard) out.add(Contact(fn.ifBlank { nameFromN(n) }, tel))
+                    if (inCard) out.add(Contact(fn.ifBlank { nameFromN(n) }, tel, more))
                     inCard = false
                 }
                 !inCard -> {}
                 prop == "FN" -> fn = unescape(value).trim()
                 prop == "N" -> n = value
-                prop == "TEL" && tel.isEmpty() -> tel = value.trim()
+                prop == "TEL" -> {
+                    val v = value.trim()
+                    if (tel.isEmpty()) tel = v
+                    else if (v.isNotEmpty() && !Rules.sameNumber(v, tel) && more.none { Rules.sameNumber(it, v) }) more.add(v)
+                }
             }
         }
         return out
